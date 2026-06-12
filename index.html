@@ -1,0 +1,1286 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+<meta name="theme-color" content="#0F1419"/>
+<title>RiskScope AI · 현장 안전 코파일럿</title>
+<meta name="description" content="사진 한 장으로 위험성평가서와 다국어 안전수칙을 자동 생성"/>
+<link rel="manifest" href="manifest.webmanifest"/>
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,700;1,9..144,500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+*{-webkit-tap-highlight-color:transparent}
+body{font-family:'Pretendard Variable',Pretendard,-apple-system,sans-serif;background:#FAF7F0;color:#1A1815;-webkit-font-smoothing:antialiased}
+.display{font-family:'Fraunces','Pretendard Variable',serif;letter-spacing:-0.02em}
+.mono{font-family:'JetBrains Mono',monospace}
+@keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+@keyframes pulseRing{0%{box-shadow:0 0 0 0 rgba(186,117,23,.3)}100%{box-shadow:0 0 0 14px rgba(186,117,23,0)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+.fade-up{animation:fadeUp .4s cubic-bezier(.2,.8,.2,1) both}
+.pulse-ring{animation:pulseRing 2.5s infinite}
+.spin{animation:spin 1s linear infinite}
+.grid-bg{background-image:linear-gradient(rgba(15,20,25,.025) 1px,transparent 1px),linear-gradient(90deg,rgba(15,20,25,.025) 1px,transparent 1px);background-size:32px 32px}
+.safe-top{padding-top:env(safe-area-inset-top)}
+.safe-bottom{padding-bottom:env(safe-area-inset-bottom)}
+::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-thumb{background:#E0DDD6;border-radius:3px}
+.line-clamp-2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+@media print{.no-print{display:none!important}body{background:#fff!important}}
+</style>
+</head>
+<body class="safe-top">
+<div id="app"></div>
+
+<script type="text/babel">
+const { useState, useEffect } = React;
+
+/* ═══════════ 데이터 ═══════════ */
+
+const INDUSTRIES = [
+  { id:'construction', name:'건설업', emoji:'🏗️', color:'#D97706', bg:'#FEF3C7', description:'토목·건축·주택·플랜트', mainRisks:['추락','낙하물','붕괴','감전'],
+    workTypes:[{id:'con_rebar',ko:'철근 배근',desc:'구조물 조립'},{id:'con_concrete',ko:'콘크리트 타설',desc:'양생'},{id:'con_scaffold',ko:'비계·발판',desc:'임시 구조물'},{id:'con_demolition',ko:'해체·철거',desc:'철거'},{id:'con_excavation',ko:'터파기·굴착',desc:'지반'},{id:'con_electric',ko:'전기 설비',desc:'배선·배전반'},{id:'con_roofing',ko:'지붕·마감',desc:'외장'}]},
+  { id:'shipbuilding', name:'조선업', emoji:'🚢', color:'#0E7490', bg:'#CFFAFE', description:'조선·해양플랜트', mainRisks:['협소공간 질식','용접 화재','블록 낙하','크레인 충돌'],
+    workTypes:[{id:'ship_blockweld',ko:'블록 용접',desc:'선체 조립'},{id:'ship_painting',ko:'선체 도장',desc:'방수·방식'},{id:'ship_confined',ko:'협소공간',desc:'탱크 내부'},{id:'ship_outfitting',ko:'의장 작업',desc:'배관·전장'},{id:'ship_lifting',ko:'탑재·인양',desc:'크레인'},{id:'ship_cutting',ko:'절단·연마',desc:'철판 가공'}]},
+  { id:'manufacturing', name:'제조업', emoji:'🏭', color:'#534AB7', bg:'#EEDDFE', description:'기계·금속·자동차·전자', mainRisks:['끼임·협착','화학물질','분진','소음'],
+    workTypes:[{id:'mfg_press',ko:'프레스·절단',desc:'금속 가공'},{id:'mfg_welding',ko:'용접·용단',desc:'접합'},{id:'mfg_assembly',ko:'조립·검사',desc:'라인'},{id:'mfg_surface',ko:'표면처리',desc:'도금·도장'},{id:'mfg_maintenance',ko:'유지보수',desc:'설비 점검'},{id:'mfg_forklift',ko:'지게차·운반',desc:'자재 이동'}]},
+  { id:'chemical', name:'석유화학', emoji:'⚗️', color:'#B91C1C', bg:'#FEE2E2', description:'정유·화학·가스', mainRisks:['폭발·화재','유해가스','고온고압','누출'],
+    workTypes:[{id:'chem_plant',ko:'플랜트 점검',desc:'정기 보수'},{id:'chem_pipe',ko:'배관·밸브',desc:'유체'},{id:'chem_tank',ko:'저장탱크',desc:'탱크'},{id:'chem_handling',ko:'화학물질 취급',desc:'이송'},{id:'chem_emergency',ko:'비상대응',desc:'누출 처리'}]},
+  { id:'logistics', name:'물류·운수업', emoji:'🚛', color:'#0F766E', bg:'#CCFBF1', description:'물류창고·운송·택배', mainRisks:['지게차 충돌','상하차 협착','추락','과로'],
+    workTypes:[{id:'log_forklift',ko:'지게차 운전',desc:'자재 이송'},{id:'log_loading',ko:'상하차',desc:'화물'},{id:'log_stacking',ko:'적재·보관',desc:'창고'},{id:'log_delivery',ko:'배송·택배',desc:'운행'}]},
+  { id:'agriculture', name:'농·축산업', emoji:'🌾', color:'#65A30D', bg:'#ECFCCB', description:'경작·축사·시설원예', mainRisks:['농기계 전복','농약 중독','온열질환','가축 사고'],
+    workTypes:[{id:'agr_machinery',ko:'농기계 운전',desc:'트랙터'},{id:'agr_pesticide',ko:'농약 살포',desc:'방제'},{id:'agr_greenhouse',ko:'시설 작업',desc:'온실'},{id:'agr_livestock',ko:'축사 작업',desc:'가축'},{id:'agr_harvest',ko:'수확·출하',desc:'적재'}]},
+];
+
+const LANGUAGES = [
+  { code:'vi', name:'Tiếng Việt', koName:'베트남어', flag:'🇻🇳' },
+  { code:'km', name:'ខ្មែរ', koName:'크메르어', flag:'🇰🇭' },
+  { code:'zh', name:'中文', koName:'중국어', flag:'🇨🇳' },
+  { code:'ne', name:'नेपाली', koName:'네팔어', flag:'🇳🇵' },
+];
+
+const CHECKLISTS = {
+  construction:[{id:'c1',text:'안전모·안전대·안전화 착용 확인',critical:true},{id:'c2',text:'작업 구역 주변 정리 (낙하물·통로)',critical:true},{id:'c3',text:'개구부·난간 상태 점검',critical:true},{id:'c4',text:'고소작업 추락방지망 설치',critical:true},{id:'c5',text:'전기 작업 시 차단·검전 확인 (LOTO)',critical:true},{id:'c6',text:'기상 조건 확인 (강풍·강우 중단 기준)',critical:false},{id:'c7',text:'작업 전 TBM 실시',critical:false}],
+  shipbuilding:[{id:'c1',text:'협소공간 산소 농도 측정 (18~23.5%)',critical:true},{id:'c2',text:'가연성·유해가스 농도 측정',critical:true},{id:'c3',text:'환기 시스템·송기마스크 확인',critical:true},{id:'c4',text:'용접 불티 비산방지 커버',critical:true},{id:'c5',text:'크레인 반경 내 인원 대피',critical:true},{id:'c6',text:'블록 지지대·받침목 확인',critical:false},{id:'c7',text:'감시인 배치 · 2인 1조',critical:false}],
+  manufacturing:[{id:'c1',text:'기계 안전장치·비상정지 점검',critical:true},{id:'c2',text:'프레스 양수조작식 안전장치 테스트',critical:true},{id:'c3',text:'LOTO 절차 준수',critical:true},{id:'c4',text:'보호구 (장갑·보안경·귀마개) 착용',critical:true},{id:'c5',text:'지게차 통로 보행자 분리',critical:false},{id:'c6',text:'MSDS 숙지·환기 가동',critical:false}],
+  chemical:[{id:'c1',text:'가스 검지기 측정·경보 확인',critical:true},{id:'c2',text:'정전기 방지 복장·도구',critical:true},{id:'c3',text:'호흡보호구 착용',critical:true},{id:'c4',text:'배관 해체 전 잔류가스 제거 (LOTO)',critical:true},{id:'c5',text:'대피로·소화기·비상샤워 확인',critical:true},{id:'c6',text:'2인 1조 · 작업허가서 확인',critical:false}],
+  logistics:[{id:'c1',text:'지게차 일일점검 (브레이크·경보음)',critical:true},{id:'c2',text:'통로 바닥 미끄럼·장애물 확인',critical:true},{id:'c3',text:'적재물 안정성·결속',critical:true},{id:'c4',text:'안전모·장갑·안전화 착용',critical:true},{id:'c5',text:'보행자-차량 분리 통로',critical:false}],
+  agriculture:[{id:'c1',text:'트랙터 ROPS(전복방지장치) 확인',critical:true},{id:'c2',text:'안전벨트 착용',critical:true},{id:'c3',text:'농약 방제복·마스크·장갑',critical:true},{id:'c4',text:'살포 시 풍향·풍속 확인',critical:true},{id:'c5',text:'온열질환 대비 (그늘·수분·휴식)',critical:true},{id:'c6',text:'가축 단독 작업 금지',critical:false}],
+};
+
+const STATS = {
+  construction:{num:'276명',year:'2024년',cause:'추락 (38.5%)',source:'고용노동부 2024',insight:'전체 산재 사망의 46.9%가 건설업. 추락이 1위이며 2m 미만 낮은 높이 사고도 빈발.'},
+  shipbuilding:{num:'전남 8명',year:'2025.1-9월',cause:'협소공간 질식·용접 화재',source:'서울경제 2026.1',insight:'전남 산재 사망 36명 중 8명이 대불산단. 외국인 근로자 비율 전국 최고.'},
+  manufacturing:{num:'약 150명',year:'2024년',cause:'끼임·협착 (28%)',source:'산업안전보건공단',insight:'기계 조작 중 사고가 1/3. 외국인 비중 증가, 언어 장벽 상존.'},
+  chemical:{num:'사고당 大',year:'2024년',cause:'폭발·유해가스 누출',source:'환경부·고용노동부',insight:'건수는 적지만 1건당 피해가 가장 큼. LOTO 미준수가 주요 원인.'},
+  logistics:{num:'약 50명',year:'2024년',cause:'지게차 사고·추락',source:'산재보험 통계',insight:'택배·물류 성장과 함께 산재 증가세.'},
+  agriculture:{num:'약 40명',year:'2024년',cause:'농기계 전복·온열질환',source:'농업 안전보건 실태조사',insight:'고령 농업인 비중 높아 회복력 낮음. 폭염 온열질환 빈발.'},
+};
+
+const CASES = [
+  { id:'k1', industries:['shipbuilding'], source:'KOSHA CAS-2023-487', title:'조선 블록 용접 중 추락', content:'대불산단 협력업체에서 블록 외벽 용접 중 안전대 미체결 상태로 2.8m 높이에서 추락 사망.', cause:'안전대 미체결·추락방지망 미설치', prevention:'이동식 추락방지망 상시 설치, 작업 전 안전대 체결 확인' },
+  { id:'k2', industries:['shipbuilding'], source:'KOSHA CAS-2024-203', title:'블록 도장 중 협소공간 질식', content:'블록 내부 도장 중 환기 부족으로 유기용제 중독. 외국인 근로자 2명 사망.', cause:'산소농도 측정 누락·송기마스크 미착용', prevention:'작업 전 산소농도 측정 의무화, 감시인 외부 배치' },
+  { id:'k3', industries:['construction'], source:'KOSHA CAS-2024-156', title:'전기 배전반 작업 중 감전', content:'개보수 현장에서 차단 미확인 상태로 배전반 작업 중 감전. 검전기 미사용이 원인.', cause:'전원 차단 미확인·검전 절차 생략', prevention:'LOTO 절차 의무화, 검전기 사용 후 작업, 절연 보호구 착용' },
+  { id:'k4', industries:['construction'], source:'KOSHA CAS-2023-512', title:'비계 위 자재 적치 중 추락', content:'5층 비계에서 자재 운반 중 안전난간 누락 구간에서 추락. 안전대 미체결.', cause:'안전난간 일부 누락·안전대 미체결', prevention:'난간 설치 확인 후 작업, 고소작업 안전대 체결 의무' },
+  { id:'k5', industries:['manufacturing','logistics'], source:'KOSHA CAS-2024-112', title:'지게차 후진 중 충돌', content:'주조공장 외국인 근로자가 지게차 후진 중 통로에서 충돌 중상. 신호수 미배치.', cause:'신호수 미배치·후진 경보음 고장', prevention:'지게차 일일 점검, 통로 분리, 다국어 경고 표지' },
+  { id:'k6', industries:['manufacturing'], source:'KOSHA CAS-2023-315', title:'프레스 금형 청소 중 끼임', content:'금형 청소를 위해 몸을 넣었다가 하강하는 램에 끼임. 안전블록 미설치.', cause:'안전블록 미설치·양수조작 장치 고장', prevention:'금형 정비 시 LOTO, 안전블록 상시 설치' },
+  { id:'k7', industries:['chemical'], source:'KOSHA CAS-2023-542', title:'배관 보수 중 가스 누출', content:'잔류가스 미확인 상태로 배관 해체, 황화수소 누출로 2명 중독.', cause:'LOTO 미이행·잔류가스 측정 누락', prevention:'작업허가서 의무화, 가스 측정 체크리스트, 2인 1조' },
+  { id:'k8', industries:['agriculture'], source:'KOSHA CAS-2024-078', title:'경사지 트랙터 전복', content:'경사지 과수원에서 트랙터 전복. 안전벨트 미착용·ROPS 미설치로 사망.', cause:'안전벨트 미착용·ROPS 미설치', prevention:'ROPS 설치 의무화, 경사지 사전 위험 평가' },
+];
+
+const LAWS = [
+  { id:'l1', source:'산업안전보건법 제38조', title:'안전조치', industries:['construction','shipbuilding','manufacturing'], content:'추락 우려 장소에 안전난간·울타리·추락방망·덮개 설치 의무.', keywords:['추락','안전난간','개구부','고소','난간'] },
+  { id:'l2', source:'산안규칙 제42조', title:'추락의 방지', industries:['construction','shipbuilding'], content:'높이 2m 이상 작업 시 비계 조립·작업발판 설치 의무.', keywords:['추락','비계','작업발판','2m','고소'] },
+  { id:'l3', source:'산안규칙 제32조', title:'보호구 지급', industries:['construction','shipbuilding','manufacturing','chemical'], content:'안전모·안전대·안전화 등 보호구 지급·착용 의무.', keywords:['안전모','안전대','안전화','보호구','PPE'] },
+  { id:'l4', source:'산안규칙 제241조', title:'화재 위험 작업', industries:['construction','shipbuilding','manufacturing','chemical'], content:'가연물 인근 화재 위험 작업 시 환기·차폐 조치 의무.', keywords:['용접','화재','가연물','불티'] },
+  { id:'l5', source:'산안규칙 제619조', title:'밀폐공간 프로그램', industries:['shipbuilding','chemical','manufacturing'], content:'밀폐공간 작업 시 산소 측정·환기 등 프로그램 수립 의무.', keywords:['협소','밀폐','질식','산소','탱크'] },
+  { id:'l6', source:'산안규칙 제328조', title:'전기 기계·기구의 접지', industries:['construction','manufacturing'], content:'누전에 의한 감전 방지를 위한 보호도체 접지 의무.', keywords:['감전','접지','누전','전기','배선'] },
+  { id:'l7', source:'산안규칙 제333조', title:'감전 위험 작업 준비', industries:['construction','manufacturing','chemical'], content:'충전전로 인근 작업 시 접촉 우려 없는 거리 유지 의무.', keywords:['감전','충전전로','전기','검전'] },
+  { id:'l8', source:'산안규칙 제172조', title:'중량물 취급', industries:['construction','shipbuilding','manufacturing','logistics'], content:'중량물 취급 작업 시 부상 방지 조치 의무.', keywords:['중량물','인양','크레인','낙하','자재'] },
+  { id:'l9', source:'중대재해처벌법 제4조', title:'경영책임자 확보의무', industries:['construction','shipbuilding','manufacturing','chemical','logistics'], content:'유해·위험요인 확인·개선 절차 마련, 반기 1회 이상 점검 의무.', keywords:['중대재해','위험요인','개선'] },
+];
+
+/* Mock 분석 결과 — 산업_작업 조합 키 */
+const MOCK = {
+  construction_con_electric: {
+    site_description:'건물 내부 전기 설비 공사 현장. 작업자가 배전반 인근에서 배선 작업 중이며, 바닥에 전선과 공구가 흩어져 있음.',
+    risks:[
+      {id:'r1',description:'배전반 전원 차단 여부 미확인 상태로 작업 — 감전 위험',category:'감전',severity:'고',location:'중앙 배전반',keywords:['감전','검전','충전전로']},
+      {id:'r2',description:'바닥에 전선·공구 산재 — 걸려 넘어짐 및 절연 손상 위험',category:'기타',severity:'중',location:'바닥 전체',keywords:['전선','정리','통로']},
+      {id:'r3',description:'절연 장갑 등 전기용 보호구 미착용',category:'감전',severity:'고',location:'작업자',keywords:['보호구','절연','감전']},
+    ],
+    assessment_title:'전기 설비 공사 위험성평가',
+    assessment:{hazards:[
+      {risk_id:'r1',hazard:'전원 차단 미확인 상태 배전반 작업 — 감전',frequency:4,severity:5,risk_level:'긴급조치',action:'작업 중단 → LOTO 절차 시행 → 검전기로 무전압 확인 후 재개',law_citation:'산안규칙 제333조'},
+      {risk_id:'r2',hazard:'바닥 전선·공구 산재로 전도 및 절연 손상',frequency:3,severity:3,risk_level:'조치필요',action:'케이블 트레이·보호커버 설치, 공구 정리 후 작업',law_citation:'산안법 제38조'},
+      {risk_id:'r3',hazard:'절연 보호구 미착용',frequency:4,severity:4,risk_level:'긴급조치',action:'절연 장갑·절연화 착용 의무화, 미착용 시 작업 금지',law_citation:'산안규칙 제32조'},
+    ],overall_recommendation:'전기 작업 3대 수칙(차단·검전·접지)이 지켜지지 않은 상태입니다. LOTO 절차와 절연 보호구 착용을 즉시 시행한 후 작업을 재개해야 하며, 외국인 근로자가 있다면 감전 위험 다국어 카드를 작업 전 배포하십시오.'},
+    safety_cards:{
+      ko:[{headline:'차단·검전·접지 3단계 확인',detail:'배전반 작업 전 전원 차단 → 검전기 확인 → 접지 후 작업 시작'},{headline:'절연 장갑 필수',detail:'전기 작업 시 절연 장갑·절연화 착용, 맨손 작업 절대 금지'}],
+      vi:[{headline:'Kiểm tra 3 bước: Ngắt-Đo-Nối đất',detail:'Trước khi làm việc: ngắt nguồn → kiểm tra bằng bút thử điện → nối đất rồi mới bắt đầu'},{headline:'Bắt buộc đeo găng cách điện',detail:'Khi làm việc điện phải đeo găng và giày cách điện, cấm làm việc tay trần'}],
+      km:[{headline:'ពិនិត្យ 3 ជំហាន៖ ផ្តាច់-វាស់-ភ្ជាប់ដី',detail:'មុនធ្វើការ៖ ផ្តាច់ភ្លើង → ពិនិត្យដោយឧបករណ៍វាស់ → ភ្ជាប់ដីមុនចាប់ផ្តើម'},{headline:'ត្រូវពាក់ស្រោមដៃអ៊ីសូឡង់',detail:'ពេលធ្វើការភ្លើង ត្រូវពាក់ស្រោមដៃ និងស្បែកជើងអ៊ីសូឡង់'}],
+      zh:[{headline:'三步确认:断电-验电-接地',detail:'配电盘作业前:切断电源→验电器确认→接地后开始作业'},{headline:'必须戴绝缘手套',detail:'电气作业时必须穿戴绝缘手套和绝缘鞋,严禁徒手作业'}],
+      ne:[{headline:'३ चरण जाँच: बन्द-परीक्षण-अर्थिङ',detail:'काम अघि: बिजुली बन्द → परीक्षकले जाँच → अर्थिङ गरेर मात्र सुरु'},{headline:'इन्सुलेटेड पन्जा अनिवार्य',detail:'बिजुली काममा इन्सुलेटेड पन्जा र जुत्ता लगाउनुहोस्, खाली हातले काम निषेध'}],
+    },
+  },
+  construction_con_scaffold: {
+    site_description:'5층 규모 건축 공사 외부 비계. 작업자가 약 4m 높이에서 자재 운반 중, 작업발판 일부에 자재 적치.',
+    risks:[
+      {id:'r1',description:'4m 고소작업 구간 안전난간 일부 누락 — 추락 위험',category:'추락',severity:'고',location:'상단 좌측',keywords:['추락','안전난간','고소']},
+      {id:'r2',description:'작업발판 위 자재 적치로 보행 공간 부족',category:'기타',severity:'중',location:'중앙 발판',keywords:['발판','자재','비계']},
+      {id:'r3',description:'안전모 착용 확인되나 안전대 미체결',category:'추락',severity:'고',location:'작업자',keywords:['안전대','보호구','고소']},
+    ],
+    assessment_title:'건축 비계 작업 위험성평가',
+    assessment:{hazards:[
+      {risk_id:'r1',hazard:'안전난간 누락 구간 추락 위험',frequency:4,severity:5,risk_level:'긴급조치',action:'안전난간 즉시 보강(상부 90cm·중간 45cm)',law_citation:'산안규칙 제42조'},
+      {risk_id:'r2',hazard:'발판 자재 적치 — 보행 공간 부족·낙하',frequency:3,severity:3,risk_level:'조치필요',action:'자재 정리, 보행 공간 80cm 확보, 적재중량 표시',law_citation:'산안법 제38조'},
+      {risk_id:'r3',hazard:'안전대 미체결 고소작업',frequency:5,severity:5,risk_level:'긴급조치',action:'부착설비 설치 후 안전대 체결 의무 점검',law_citation:'산안규칙 제32조'},
+    ],overall_recommendation:'고소작업 전형적 위험 3종이 동시 노출. 안전난간·안전대 조치가 가장 시급하며, TBM에서 전원 재확인 후 작업 재개 권고.'},
+    safety_cards:{
+      ko:[{headline:'안전대 반드시 결속',detail:'2m 이상 고소작업 시 안전대를 부착설비에 체결 후 작업'},{headline:'발판 위 자재 금지',detail:'비계 발판 자재 적치 금지, 보행 공간 80cm 이상 확보'}],
+      vi:[{headline:'Luôn móc dây an toàn',detail:'Làm việc trên cao 2m phải móc dây an toàn vào điểm cố định'},{headline:'Cấm chất vật liệu trên sàn',detail:'Cấm chất vật liệu trên sàn giàn giáo, giữ lối đi trên 80cm'}],
+      km:[{headline:'ភ្ជាប់ខ្សែសុវត្ថិភាពជានិច្ច',detail:'ការងារខ្ពស់ជាង 2m ត្រូវភ្ជាប់ខ្សែទៅចំណុចជាប់'},{headline:'ហាមដាក់សម្ភារៈលើផ្ទាំង',detail:'ហាមដាក់សម្ភារៈលើផ្ទាំងស្ដាន់ រក្សាផ្លូវដើរ 80cm'}],
+      zh:[{headline:'必须扣紧安全带',detail:'2米以上高处作业必须将安全带挂在固定点'},{headline:'平台禁止堆料',detail:'脚手架平台禁止堆放材料,保持通道80厘米以上'}],
+      ne:[{headline:'सुरक्षा बेल्ट अनिवार्य',detail:'२ मिटरमाथि काममा बेल्टलाई स्थिर बिन्दुमा बाँध्नुहोस्'},{headline:'प्लेटफर्ममा सामग्री निषेध',detail:'स्क्याफोल्डमा सामग्री नराख्नुहोस्, ८०से.मी. बाटो राख्नुहोस्'}],
+    },
+  },
+  shipbuilding_ship_blockweld: {
+    site_description:'조선 블록 외부 측면 용접 작업. 작업자 2명이 약 2.5m 임시 발판 위에서 작업 중, 주변 자재 적치로 통로 협소.',
+    risks:[
+      {id:'r1',description:'고소작업 중 안전대 미체결 — 추락 위험',category:'추락',severity:'고',location:'좌측 작업자',keywords:['안전대','추락','고소']},
+      {id:'r2',description:'용접 불티 인근 가연성 자재 적치 — 화재 위험',category:'화재',severity:'고',location:'중앙 하단',keywords:['용접','화재','가연물','불티']},
+      {id:'r3',description:'협소한 통로에 자재 적치 — 비상 대피로 차단',category:'기타',severity:'중',location:'우측 통로',keywords:['통로','대피','자재']},
+    ],
+    assessment_title:'조선 블록 용접 작업 위험성평가',
+    assessment:{hazards:[
+      {risk_id:'r1',hazard:'2.5m 고소 안전대 미체결 추락',frequency:4,severity:5,risk_level:'긴급조치',action:'생명줄 설치 후 안전대 체결 확인 → 재개',law_citation:'산안규칙 제42조'},
+      {risk_id:'r2',hazard:'용접 불티 + 가연물 적치',frequency:3,severity:4,risk_level:'조치필요',action:'반경 5m 가연물 제거, 차폐막·소화기, 화기감시인 배치',law_citation:'산안규칙 제241조'},
+      {risk_id:'r3',hazard:'대피로 차단',frequency:3,severity:3,risk_level:'조치필요',action:'대피로 폭 90cm 확보, 자재 정리·표시',law_citation:'산안법 제38조'},
+    ],overall_recommendation:'추락·화재 위험 중복 노출 고위험 환경. 생명줄 설치·화기감시인 배치·대피로 확보 3가지 선행 후 재개. 외국인 근로자 포함 시 다국어 카드 배포 필수.'},
+    safety_cards:{
+      ko:[{headline:'안전대 반드시 결속',detail:'2m 이상 고소작업 시 안전대를 부착설비에 체결 후 작업 시작'},{headline:'용접 불티 비산방지',detail:'용접 반경 5m 내 가연물 제거 또는 불연 커버 설치'}],
+      vi:[{headline:'Luôn móc dây an toàn',detail:'Trên cao 2m phải móc dây an toàn trước khi bắt đầu'},{headline:'Chống văng tia lửa hàn',detail:'Phạm vi 5m quanh vị trí hàn phải dọn vật liệu cháy'}],
+      km:[{headline:'ភ្ជាប់ខ្សែសុវត្ថិភាព',detail:'ខ្ពស់ជាង 2m ត្រូវភ្ជាប់ខ្សែមុនចាប់ផ្តើម'},{headline:'ការពារកាំផ្កាភ្លើងផ្សារ',detail:'5m ជុំវិញកន្លែងផ្សារ ត្រូវយកវត្ថុឆេះចេញ'}],
+      zh:[{headline:'必须扣紧安全带',detail:'2米以上高处作业前必须挂好安全带'},{headline:'防止焊接火花',detail:'焊接半径5米内清除可燃物或加阻燃罩'}],
+      ne:[{headline:'सुरक्षा बेल्ट बाँध्नुहोस्',detail:'२ मिटरमाथि काम अघि बेल्ट बाँध्नुहोस्'},{headline:'वेल्डिङ स्पार्क रोकथाम',detail:'वेल्डिङ ५ मिटर भित्र दहनशील वस्तु हटाउनुहोस्'}],
+    },
+  },
+};
+
+const DEFAULT_MOCK = {
+  site_description:'산업 현장 작업 환경. 다수의 일반 위험 요인이 관찰됩니다.',
+  risks:[
+    {id:'r1',description:'개인보호구(PPE) 일부 미착용 상태에서 작업 진행',category:'기타',severity:'중',location:'중앙',keywords:['보호구','PPE','안전모']},
+    {id:'r2',description:'작업 구역 정리정돈 미흡 — 자재·공구 산재',category:'기타',severity:'저',location:'전체',keywords:['정리','자재','통로']},
+  ],
+  assessment_title:'현장 위험성평가',
+  assessment:{hazards:[
+    {risk_id:'r1',hazard:'PPE 미착용',frequency:3,severity:3,risk_level:'조치필요',action:'작업 전 PPE 착용 의무화, 미착용 시 작업 금지',law_citation:'산안규칙 제32조'},
+    {risk_id:'r2',hazard:'작업 구역 정리 미흡',frequency:3,severity:2,risk_level:'허용가능',action:'작업 시작 전 5S 시행',law_citation:'산안법 제38조'},
+  ],overall_recommendation:'기본 안전 관리가 미흡합니다. PPE 착용과 작업 구역 정리를 우선 시행 후 작업을 진행하십시오.'},
+  safety_cards:{
+    ko:[{headline:'PPE 전원 착용 확인',detail:'작업 전 전원 안전모·안전화·장갑 착용 확인'}],
+    vi:[{headline:'Kiểm tra đồ bảo hộ',detail:'Trước khi làm việc kiểm tra mũ, giày, găng tay bảo hộ'}],
+    km:[{headline:'ពិនិត្យឧបករណ៍ការពារ',detail:'មុនធ្វើការ ពិនិត្យមួក ស្បែកជើង ស្រោមដៃ'}],
+    zh:[{headline:'确认穿戴PPE',detail:'作业前确认全员佩戴安全帽、鞋、手套'}],
+    ne:[{headline:'PPE जाँच गर्नुहोस्',detail:'काम अघि हेल्मेट, जुत्ता, पन्जा जाँच गर्नुहोस्'}],
+  },
+};
+
+/* ═══════════ 유틸 ═══════════ */
+
+const findInd = id => INDUSTRIES.find(i=>i.id===id);
+const findWT = (iId,wId) => findInd(iId)?.workTypes.find(w=>w.id===wId);
+
+function matchLaws(risks, indId){
+  const out = {};
+  risks.forEach(r=>{
+    const text = (r.description+' '+r.category+' '+(r.keywords||[]).join(' ')).toLowerCase();
+    out[r.id] = LAWS.filter(l=>!l.industries||l.industries.includes(indId))
+      .map(l=>({l,s:l.keywords.reduce((a,k)=>text.includes(k)?a+1:a,0)}))
+      .filter(m=>m.s>0).sort((a,b)=>b.s-a.s).slice(0,3).map(m=>m.l);
+  });
+  return out;
+}
+
+function sevColor(s){
+  if(s==='고')return{bg:'#FEE2E2',text:'#7F1D1D',dot:'#DC2626',border:'#FCA5A5'};
+  if(s==='중')return{bg:'#FEF3C7',text:'#78350F',dot:'#F59E0B',border:'#FCD34D'};
+  return{bg:'#CFFAFE',text:'#155E75',dot:'#0891B2',border:'#67E8F9'};
+}
+
+const fmtDate = iso => { const d=new Date(iso); return `${d.getMonth()+1}.${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; };
+
+function seasonAlert(){
+  const m = new Date().getMonth()+1;
+  if(m>=6&&m<=9)return{icon:'☀️',title:'폭염 주의',color:'#DC2626',bg:'#FEE2E2',content:'온열질환 주의. 옥외 작업 2시간마다 10~15분 휴식, 수분 섭취. 체감 33℃ 이상 시 1시간마다 휴식.',law:'산안규칙 제566조'};
+  if(m===12||m<=2)return{icon:'❄️',title:'동결·폭설 주의',color:'#0E7490',bg:'#CFFAFE',content:'바닥 결빙 확인, 동파 방지, 제설 시 추락 주의.',law:'산안규칙 제42조'};
+  if(m===3||m===4)return{icon:'💨',title:'봄철 강풍·황사',color:'#D97706',bg:'#FEF3C7',content:'마스크 필수. 풍속 10m/s 이상 시 고소·크레인 작업 금지.',law:'산안규칙 제37조'};
+  return{icon:'🍃',title:'환절기 건강관리',color:'#D97706',bg:'#FEF3C7',content:'일교차 체력 저하 주의. 작업 전 스트레칭 권장.',law:'산안법 제5조'};
+}
+
+/* ═══════════ App ═══════════ */
+
+function App(){
+  const [mode,setMode] = useState('field');
+  const [view,setView] = useState('home');
+  const [image,setImage] = useState(null);
+  const [industry,setIndustry] = useState(null);
+  const [workType,setWorkType] = useState(null);
+  const [workers,setWorkers] = useState(1);
+  const [foreign,setForeign] = useState(0);
+  const [stage,setStage] = useState(0);
+  const [result,setResult] = useState(null);
+  const [history,setHistory] = useState([]);
+  const [error,setError] = useState(null);
+  const [detailId,setDetailId] = useState(null);
+
+  useEffect(()=>{
+    try{ const s=localStorage.getItem('rs_history'); if(s)setHistory(JSON.parse(s)); }catch(e){}
+  },[]);
+
+  const saveHist = item => {
+    const u=[item,...history].slice(0,50); setHistory(u);
+    try{localStorage.setItem('rs_history',JSON.stringify(u));}catch(e){}
+  };
+  const updateHist = (id, patch) => {
+    const u = history.map(h=>h.id===id?{...h,...patch}:h); setHistory(u);
+    try{localStorage.setItem('rs_history',JSON.stringify(u));}catch(e){}
+  };
+
+  const reset = () => { setImage(null);setWorkType(null);setForeign(0);setWorkers(1);setResult(null);setError(null);setStage(0); };
+
+  const upload = e => {
+    const f=e.target.files?.[0]; if(!f)return;
+    const r=new FileReader(); r.onload=ev=>setImage(ev.target.result); r.readAsDataURL(f);
+  };
+
+  async function analyze(){
+    if(!image||!industry||!workType){ setError('사진·산업·작업을 모두 선택해주세요'); return; }
+    setView('analyzing'); setStage(1); setError(null);
+    await new Promise(r=>setTimeout(r,1300)); setStage(2);
+    await new Promise(r=>setTimeout(r,900)); setStage(3);
+    await new Promise(r=>setTimeout(r,1100));
+
+    const mock = MOCK[`${industry}_${workType}`] || DEFAULT_MOCK;
+    const ind=findInd(industry), wt=findWT(industry,workType);
+    const res = {
+      id:'a_'+Date.now(), timestamp:new Date().toISOString(), image,
+      industry, industry_ko:ind.name, industry_emoji:ind.emoji,
+      work_type:workType, work_type_ko:wt.ko,
+      total_workers:workers, foreign_workers:foreign,
+      ...mock, law_matches:matchLaws(mock.risks,industry),
+      review:{status:'draft'},
+    };
+    setResult(res); saveHist({...res,image:null}); setView('result');
+  }
+
+  return (
+    <div className="min-h-screen pb-10 safe-bottom">
+      <Header mode={mode} setMode={m=>{setMode(m);setView('home');reset();setDetailId(null);setIndustry(null);}}/>
+      <main className="max-w-4xl mx-auto px-5 md:px-8">
+        {mode==='field'&&view==='home'&&<Home onAnalyze={()=>setView('capture')} onBrief={()=>setView('brief')} history={history} onHist={id=>{setDetailId(id);setMode('admin');}}/>}
+        {mode==='field'&&view==='brief'&&<Brief industry={industry} setIndustry={setIndustry} onBack={()=>setView('home')} onAnalyze={()=>setView('capture')}/>}
+        {mode==='field'&&view==='capture'&&<Capture {...{image,industry,workType,workers,foreign,upload,setWorkType,setWorkers,setForeign,error}} setIndustry={id=>{setIndustry(id);setWorkType(null);}} onBack={()=>{setView('home');reset();}} onBrief={()=>setView('brief')} onAnalyze={analyze}/>}
+        {mode==='field'&&view==='analyzing'&&<Analyzing stage={stage}/>}
+        {mode==='field'&&view==='result'&&result&&<Result result={result} onNew={()=>{reset();setView('home');}} onReviewSave={r=>updateHist(result.id,{review:r})}/>}
+        {mode==='admin'&&!detailId&&<Admin history={history} onOpen={setDetailId}/>}
+        {mode==='admin'&&detailId&&<Detail id={detailId} history={history} onBack={()=>setDetailId(null)}/>}
+      </main>
+      <footer className="mt-12 py-5 px-5 border-t border-stone-200 no-print">
+        <div className="max-w-4xl mx-auto flex flex-col md:flex-row items-center justify-between gap-2 text-[11px] text-stone-500">
+          <div className="mono uppercase tracking-widest">RiskScope AI · PWA Demo v1.0</div>
+          <div>D-Lab Coding Academy · 2026 AI Youth Challenge</div>
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+/* ═══════════ Header ═══════════ */
+
+function Header({mode,setMode}){
+  return (
+    <header className="sticky top-0 z-30 bg-[#FAF7F0]/90 backdrop-blur-md border-b border-stone-200/80 no-print">
+      <div className="max-w-4xl mx-auto px-5 md:px-8 py-3 flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-lg bg-stone-900 flex items-center justify-center">
+            <span className="display text-[#D4A244] font-bold text-sm">RS</span>
+          </div>
+          <div className="leading-tight">
+            <div className="display font-bold text-stone-900 text-[15px]">RiskScope</div>
+            <div className="text-[9px] mono uppercase tracking-[0.18em] text-stone-500">현장 안전 코파일럿</div>
+          </div>
+        </div>
+        <div className="flex gap-0.5 p-0.5 bg-stone-200/60 rounded-lg">
+          {[['field','현장'],['admin','관리자']].map(([m,l])=>(
+            <button key={m} onClick={()=>setMode(m)} className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition-all ${mode===m?'bg-stone-900 text-white shadow-sm':'text-stone-600'}`}>{l}</button>
+          ))}
+        </div>
+      </div>
+    </header>
+  );
+}
+
+/* ═══════════ Home ═══════════ */
+
+function Home({onAnalyze,onBrief,history,onHist}){
+  const a = seasonAlert();
+  return (
+    <div className="pt-7 md:pt-10 fade-up">
+      <section className="grid-bg -mx-5 md:-mx-8 px-5 md:px-8 py-9 md:py-12 mb-8 border-y border-stone-200/80">
+        <div className="text-[9px] mono uppercase tracking-[0.22em] text-[#BA7517] mb-3">Safety Copilot</div>
+        <h1 className="display text-3xl md:text-[42px] font-bold text-stone-900 leading-[1.12] mb-4">
+          <span className="italic font-medium">사전 예방</span>부터<br/>사후 <span className="italic font-medium">평가</span>까지.
+        </h1>
+        <p className="text-stone-600 text-sm md:text-[15px] leading-relaxed max-w-md">매일 아침엔 안전 브리핑, 공식 평가가 필요할 땐 사진 한 장으로 위험성평가서를 생성합니다.</p>
+      </section>
+
+      <div className="mb-7 rounded-xl border-2 p-4 flex items-start gap-3.5" style={{backgroundColor:a.bg,borderColor:a.color}}>
+        <div className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 text-lg" style={{backgroundColor:a.color+'22'}}>{a.icon}</div>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 mb-1">
+            <span className="font-bold text-sm" style={{color:a.color}}>{a.title}</span>
+            <span className="text-[9px] px-1.5 py-0.5 rounded mono" style={{backgroundColor:a.color+'22',color:a.color}}>{new Date().getMonth()+1}월 자동</span>
+          </div>
+          <p className="text-xs md:text-sm text-stone-700 leading-relaxed">{a.content}</p>
+          <div className="mt-1 text-[10px] mono opacity-70" style={{color:a.color}}>근거 · {a.law}</div>
+        </div>
+      </div>
+
+      <div className="grid md:grid-cols-2 gap-3 mb-10">
+        <button onClick={onBrief} className="group bg-white border border-stone-200 rounded-2xl p-5 text-left hover:border-stone-900 hover:shadow-lg transition-all relative overflow-hidden">
+          <div className="absolute top-0 right-0 w-24 h-24 bg-cyan-100 rounded-full blur-2xl opacity-60 -translate-y-5 translate-x-5"/>
+          <div className="relative">
+            <div className="flex items-center gap-2.5 mb-3">
+              <div className="w-10 h-10 rounded-lg bg-cyan-50 flex items-center justify-center text-lg">✅</div>
+              <span className="mono text-[9px] uppercase tracking-[0.16em] text-stone-400">Daily · 매일</span>
+            </div>
+            <div className="display text-lg font-bold text-stone-900 mb-1">안전 브리핑</div>
+            <p className="text-xs md:text-sm text-stone-600 leading-relaxed mb-3.5">작업 전 체크포인트 · 산업별 사고 사례와 예방법.</p>
+            <div className="flex items-center text-xs font-bold text-cyan-700 gap-1.5 group-hover:gap-2.5 transition-all">브리핑 시작 <span>→</span></div>
+          </div>
+        </button>
+        <button onClick={onAnalyze} className="group bg-stone-900 rounded-2xl p-5 text-left hover:bg-stone-800 transition-all relative overflow-hidden shadow-lg pulse-ring">
+          <div className="absolute top-0 right-0 w-24 h-24 bg-[#D4A244] rounded-full blur-2xl opacity-25 -translate-y-5 translate-x-5"/>
+          <div className="relative">
+            <div className="flex items-center gap-2.5 mb-3">
+              <div className="w-10 h-10 rounded-lg bg-[#D4A244]/20 flex items-center justify-center text-lg">📷</div>
+              <span className="mono text-[9px] uppercase tracking-[0.16em] text-stone-400">Formal · 정기</span>
+            </div>
+            <div className="display text-lg font-bold text-white mb-1">위험성평가서 생성</div>
+            <p className="text-xs md:text-sm text-stone-300 leading-relaxed mb-3.5">사진 한 장으로 법정 평가서 + 다국어 안전수칙.</p>
+            <div className="flex items-center text-xs font-bold text-[#D4A244] gap-1.5 group-hover:gap-2.5 transition-all">새 분석 시작 <span>→</span></div>
+          </div>
+        </button>
+      </div>
+
+      <section className="mb-10">
+        <div className="mb-4">
+          <div className="text-[9px] mono uppercase tracking-[0.22em] text-stone-500 mb-1">Supported Industries</div>
+          <h2 className="display text-xl md:text-2xl font-bold text-stone-900">지원 산업 · 6개</h2>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5">
+          {INDUSTRIES.map(ind=>(
+            <div key={ind.id} className="bg-white border border-stone-200 rounded-xl p-3.5 hover:border-stone-900 hover:shadow-md transition-all">
+              <div className="flex items-start justify-between mb-1.5">
+                <div className="text-[22px]">{ind.emoji}</div>
+                <span className="text-[8px] mono uppercase tracking-wider px-1.5 py-0.5 rounded" style={{backgroundColor:ind.bg,color:ind.color}}>{ind.workTypes.length} type</span>
+              </div>
+              <div className="font-bold text-stone-900 text-[13px]">{ind.name}</div>
+              <div className="text-[10px] text-stone-500 mt-0.5 leading-tight">{ind.description}</div>
+              <div className="mt-2 pt-2 border-t border-stone-100 flex flex-wrap gap-1">
+                {ind.mainRisks.slice(0,3).map(r=><span key={r} className="text-[9px] px-1.5 py-0.5 rounded-md" style={{backgroundColor:ind.bg,color:ind.color}}>{r}</span>)}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {history.length>0&&(
+        <section>
+          <div className="flex items-baseline justify-between mb-3.5">
+            <div>
+              <div className="text-[9px] mono uppercase tracking-[0.22em] text-stone-500 mb-1">Recent</div>
+              <h2 className="display text-xl font-bold text-stone-900">최근 분석</h2>
+            </div>
+            <span className="text-[11px] text-stone-500 mono">{history.length}건</span>
+          </div>
+          <div className="space-y-2">
+            {history.slice(0,5).map(h=>(
+              <button key={h.id} onClick={()=>onHist(h.id)} className="w-full text-left bg-white border border-stone-200 rounded-xl p-3.5 hover:border-stone-900 hover:shadow-md transition-all group">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-lg bg-stone-100 flex items-center justify-center flex-shrink-0 text-lg">{h.industry_emoji}</div>
+                  <div className="flex-1 min-w-0">
+                    <div className="font-semibold text-stone-900 truncate text-[13px]">
+                      <span className="text-[11px] text-stone-500 mr-1">[{h.industry_ko}]</span>{h.work_type_ko}
+                      {h.review?.status==='reviewed'
+                        ? <span className="ml-1.5 text-[9px] bg-green-100 text-green-700 px-1.5 py-0.5 rounded font-bold">검토완료</span>
+                        : <span className="ml-1.5 text-[9px] bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded font-bold">DRAFT</span>}
+                    </div>
+                    <div className="text-[10px] text-stone-500 mt-0.5 mono">{fmtDate(h.timestamp)} · 위험 {h.risks.length}건 · {h.total_workers}명{h.foreign_workers>0?` (외 ${h.foreign_workers})`:''}</div>
+                  </div>
+                  <span className="text-stone-300 group-hover:text-stone-900">›</span>
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+/* ═══════════ Brief ═══════════ */
+
+function Brief({industry,setIndustry,onBack,onAnalyze}){
+  const [checked,setChecked] = useState({});
+  const ind = industry?findInd(industry):null;
+  const list = industry?CHECKLISTS[industry]||[]:[];
+  const st = industry?STATS[industry]:null;
+  const cs = industry?CASES.filter(c=>c.industries.includes(industry)):[];
+  const a = seasonAlert();
+
+  const done = Object.values(checked).filter(Boolean).length;
+  const total = list.length;
+  const critDone = list.filter(c=>c.critical&&checked[c.id]).length;
+  const critTotal = list.filter(c=>c.critical).length;
+  const allCrit = critTotal>0&&critDone===critTotal;
+
+  return (
+    <div className="pt-6 fade-up">
+      <button onClick={onBack} className="flex items-center gap-1.5 text-sm text-stone-600 hover:text-stone-900 mb-5">← 홈으로</button>
+      <div className="mb-6">
+        <div className="text-[9px] mono uppercase tracking-[0.22em] text-cyan-700 mb-1.5">Safety Briefing</div>
+        <h1 className="display text-2xl md:text-3xl font-bold text-stone-900">작업 시작 전 확인</h1>
+        <p className="text-stone-500 text-sm mt-1">수시로 열어보는 오늘의 안전 체크포인트</p>
+      </div>
+
+      <div className="mb-5 rounded-xl border-2 p-4 flex items-start gap-3" style={{backgroundColor:a.bg,borderColor:a.color}}>
+        <div className="text-lg">{a.icon}</div>
+        <div className="flex-1">
+          <div className="font-bold text-sm mb-0.5" style={{color:a.color}}>{a.title}</div>
+          <p className="text-xs md:text-sm text-stone-700">{a.content}</p>
+        </div>
+      </div>
+
+      <div className="mb-6">
+        <label className="block text-[11px] font-bold text-stone-800 mb-2 uppercase tracking-wider">산업 분류 선택</label>
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+          {INDUSTRIES.map(i=>(
+            <button key={i.id} onClick={()=>{setIndustry(i.id);setChecked({});}}
+              className={`p-3 rounded-xl border text-left transition-all ${industry===i.id?'border-stone-900 shadow-md':'border-stone-200 bg-white hover:border-stone-400'}`}
+              style={industry===i.id?{backgroundColor:i.bg}:{}}>
+              <div className="flex items-start justify-between mb-1"><span className="text-xl">{i.emoji}</span>{industry===i.id&&<span style={{color:i.color}}>✓</span>}</div>
+              <div className="font-bold text-[13px]" style={{color:industry===i.id?i.color:'#1A1815'}}>{i.name}</div>
+              <div className="text-[9px] text-stone-500 mt-0.5">{i.description}</div>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {!ind&&<div className="text-center py-14 bg-white border border-stone-200 rounded-xl"><div className="text-3xl mb-2">📖</div><div className="text-stone-500 text-sm">산업을 선택하면 체크리스트·사고 사례·통계가 표시됩니다.</div></div>}
+
+      {ind&&(
+        <div className="space-y-5 fade-up">
+          {st&&(
+            <div className="bg-stone-900 text-white rounded-2xl p-5 relative overflow-hidden">
+              <div className="absolute top-0 right-0 text-8xl opacity-5 select-none">{ind.emoji}</div>
+              <div className="relative">
+                <div className="text-[9px] mono uppercase tracking-[0.2em] text-[#D4A244] mb-3">Industry Stats</div>
+                <div className="grid grid-cols-3 gap-4 mb-3.5">
+                  <div><div className="text-[9px] text-stone-400 mono mb-1 uppercase">연간 사망자</div><div className="display text-xl md:text-2xl font-bold">{st.num}</div><div className="text-[9px] text-stone-400 mono">{st.year}</div></div>
+                  <div><div className="text-[9px] text-stone-400 mono mb-1 uppercase">주요 원인</div><div className="text-sm md:text-base font-bold leading-tight">{st.cause}</div></div>
+                  <div><div className="text-[9px] text-stone-400 mono mb-1 uppercase">출처</div><div className="text-[11px] text-stone-300">{st.source}</div></div>
+                </div>
+                <div className="pt-3 border-t border-white/10">
+                  <div className="text-[9px] text-[#D4A244] mono uppercase mb-1">Key Insight</div>
+                  <p className="text-[13px] text-stone-200 leading-relaxed">{st.insight}</p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="bg-white border border-stone-200 rounded-2xl p-5">
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <div className="text-[9px] mono uppercase tracking-[0.2em] text-stone-500 mb-0.5">Pre-Work Checklist</div>
+                <div className="display text-lg font-bold text-stone-900">작업 시작 전 체크리스트</div>
+              </div>
+              <div className="text-right">
+                <div className="mono text-sm"><span className="font-bold" style={{color:ind.color}}>{done}</span><span className="text-stone-400">/{total}</span></div>
+                <div className="text-[9px] mono text-stone-400">필수 {critDone}/{critTotal}</div>
+              </div>
+            </div>
+            <div className="h-1.5 bg-stone-100 rounded-full mb-4 overflow-hidden">
+              <div className="h-full rounded-full transition-all duration-500" style={{width:total?`${done/total*100}%`:'0%',backgroundColor:ind.color}}/>
+            </div>
+            <div className="space-y-1.5">
+              {list.map((item,i)=>(
+                <button key={item.id} onClick={()=>setChecked(p=>({...p,[item.id]:!p[item.id]}))}
+                  className={`w-full flex items-start gap-3 p-3 rounded-lg border text-left transition-all ${checked[item.id]?'bg-green-50 border-green-200':'bg-stone-50/60 border-stone-200/70 hover:border-stone-300'}`}>
+                  <div className={`w-5 h-5 rounded flex items-center justify-center flex-shrink-0 mt-0.5 ${checked[item.id]?'bg-green-600':'bg-white border-2 border-stone-300'}`}>
+                    {checked[item.id]&&<span className="text-white text-[10px]">✓</span>}
+                  </div>
+                  <div className="flex-1">
+                    <div className="flex items-center gap-1.5 mb-0.5">
+                      <span className="mono text-[9px] text-stone-400">#{String(i+1).padStart(2,'0')}</span>
+                      {item.critical&&<span className="text-[8px] px-1.5 py-px rounded bg-red-100 text-red-700 font-bold">필수</span>}
+                    </div>
+                    <div className={`text-[13px] ${checked[item.id]?'text-stone-400 line-through':'text-stone-800 font-medium'}`}>{item.text}</div>
+                  </div>
+                </button>
+              ))}
+            </div>
+            {done===0
+              ? <div className="mt-3 text-[11px] text-stone-400 text-center">항목을 하나씩 확인하세요</div>
+              : allCrit&&done===total
+              ? <div className="mt-4 p-4 bg-green-50 border-2 border-green-300 rounded-xl">
+                  <div className="font-bold text-green-800 text-sm mb-1.5">✓ 모든 체크포인트 완료</div>
+                  <p className="text-xs text-green-700 mb-3">작업 준비 완료. 공식 위험성평가를 진행하시겠어요?</p>
+                  <button onClick={onAnalyze} className="w-full bg-stone-900 text-white font-semibold py-2.5 rounded-lg text-sm">위험성평가서 생성하기 →</button>
+                </div>
+              : allCrit
+              ? <div className="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-lg text-center text-xs text-amber-800"><b>필수 완료.</b> 선택 항목까지 마치면 더 안전해요.</div>
+              : <div className="mt-3 p-3 bg-stone-50 border border-stone-200 rounded-lg text-center text-xs text-stone-600"><b className="text-[#BA7517]">필수 {critTotal-critDone}건</b> 미체크</div>}
+          </div>
+
+          {cs.length>0&&(
+            <div>
+              <div className="mb-3">
+                <div className="text-[9px] mono uppercase tracking-[0.2em] text-stone-500 mb-0.5">Real Accident Cases</div>
+                <div className="display text-lg font-bold text-stone-900">{ind.name} 주요 사고 사례</div>
+                <div className="text-[10px] text-stone-500">KOSHA 재해사례집 기반</div>
+              </div>
+              <div className="space-y-2">{cs.map(c=><CaseCard key={c.id} c={c} color={ind.color}/>)}</div>
+            </div>
+          )}
+
+          <div className="bg-white border-2 border-dashed border-stone-300 rounded-2xl p-5 text-center">
+            <div className="display text-base font-bold text-stone-900 mb-1">현장 사진으로 공식 평가</div>
+            <p className="text-xs text-stone-600 mb-3.5">브리핑을 마쳤다면 사진으로 법정 평가서를 생성하세요.</p>
+            <button onClick={onAnalyze} className="inline-flex items-center gap-2 px-5 py-2.5 bg-stone-900 text-white font-semibold rounded-lg text-sm">📷 위험성평가 시작 →</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CaseCard({c,color}){
+  const [open,setOpen] = useState(false);
+  return (
+    <div className="bg-white border border-stone-200 rounded-xl overflow-hidden hover:border-stone-400 transition-all">
+      <button onClick={()=>setOpen(!open)} className="w-full text-left p-3.5">
+        <div className="flex items-start gap-3">
+          <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 text-sm" style={{backgroundColor:color+'15',color}}>⚠</div>
+          <div className="flex-1 min-w-0">
+            <div className="text-[8px] mono uppercase tracking-wider text-stone-400 mb-0.5">{c.source}</div>
+            <div className="font-bold text-stone-900 text-[13px] mb-0.5">{c.title}</div>
+            <p className="text-[11px] text-stone-600 leading-relaxed line-clamp-2">{c.content}</p>
+          </div>
+          <span className={`text-stone-400 transition-transform ${open?'rotate-180':''}`}>⌄</span>
+        </div>
+      </button>
+      {open&&(
+        <div className="border-t border-stone-200 px-4 py-3 bg-stone-50 space-y-2.5">
+          <div><div className="text-[8px] mono uppercase tracking-wider text-red-700 mb-0.5">원인</div><div className="text-xs text-stone-800">{c.cause}</div></div>
+          <div><div className="text-[8px] mono uppercase tracking-wider text-green-700 mb-0.5">예방법</div><div className="text-xs text-stone-800">{c.prevention}</div></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ═══════════ Capture ═══════════ */
+
+function Capture({image,industry,workType,workers,foreign,upload,setIndustry,setWorkType,setWorkers,setForeign,onBack,onBrief,onAnalyze,error}){
+  const can = image&&industry&&workType;
+  const ind = industry?findInd(industry):null;
+  return (
+    <div className="pt-6 fade-up max-w-2xl mx-auto">
+      <button onClick={onBack} className="flex items-center gap-1.5 text-sm text-stone-600 hover:text-stone-900 mb-5">← 홈으로</button>
+      <div className="flex items-start justify-between mb-6 gap-3">
+        <div>
+          <div className="text-[9px] mono uppercase tracking-[0.22em] text-[#BA7517] mb-1">Step 1 · Capture</div>
+          <h1 className="display text-2xl md:text-3xl font-bold text-stone-900">현장 정보 입력</h1>
+        </div>
+        <button onClick={onBrief} className="text-[10px] text-cyan-700 bg-cyan-50 px-3 py-1.5 rounded-lg border border-cyan-200 whitespace-nowrap">✅ 브리핑 보기</button>
+      </div>
+
+      <div className="space-y-5">
+        <div>
+          <label className="block text-[11px] font-bold text-stone-800 mb-2 uppercase tracking-wider">① 현장 사진</label>
+          <div className="border-2 border-dashed border-stone-300 rounded-2xl bg-white overflow-hidden">
+            {image
+              ? <div className="relative">
+                  <img src={image} alt="현장" className="w-full max-h-72 object-contain"/>
+                  <label className="absolute bottom-3 right-3 bg-white/95 border border-stone-300 rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer shadow-sm">교체<input type="file" accept="image/*" capture="environment" onChange={upload} className="hidden"/></label>
+                </div>
+              : <label className="block p-9 text-center cursor-pointer hover:bg-stone-50">
+                  <div className="text-3xl mb-2">📷</div>
+                  <div className="font-bold text-stone-900 text-sm">사진을 선택하거나 촬영</div>
+                  <div className="text-[10px] text-stone-500 mt-1">JPG · PNG · 최대 10MB</div>
+                  <input type="file" accept="image/*" capture="environment" onChange={upload} className="hidden"/>
+                </label>}
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-[11px] font-bold text-stone-800 mb-2 uppercase tracking-wider">② 산업 분류</label>
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+            {INDUSTRIES.map(i=>(
+              <button key={i.id} onClick={()=>setIndustry(i.id)}
+                className={`p-3 rounded-xl border text-left transition-all ${industry===i.id?'border-stone-900 shadow-md':'border-stone-200 bg-white hover:border-stone-400'}`}
+                style={industry===i.id?{backgroundColor:i.bg}:{}}>
+                <div className="flex items-start justify-between mb-1"><span className="text-lg">{i.emoji}</span>{industry===i.id&&<span style={{color:i.color}}>✓</span>}</div>
+                <div className="font-bold text-[13px]" style={{color:industry===i.id?i.color:'#1A1815'}}>{i.name}</div>
+                <div className="text-[9px] text-stone-500 mt-0.5">{i.description}</div>
+              </button>
+            ))}
+          </div>
+          {ind&&<div className="mt-2 text-[11px] bg-stone-50 border border-stone-200 rounded-lg px-3 py-2"><b style={{color:ind.color}}>대표 위험:</b> {ind.mainRisks.join(' · ')}</div>}
+        </div>
+
+        {ind&&(
+          <div className="fade-up">
+            <label className="block text-[11px] font-bold text-stone-800 mb-2 uppercase tracking-wider">③ 작업 유형 <span className="text-stone-400 font-normal">— {ind.name}</span></label>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {ind.workTypes.map(w=>(
+                <button key={w.id} onClick={()=>setWorkType(w.id)}
+                  className={`p-3 rounded-xl border text-left transition-all ${workType===w.id?'border-stone-900 bg-stone-900 text-white shadow-md':'border-stone-200 bg-white hover:border-stone-400'}`}>
+                  <div className="font-bold text-[13px]">{w.ko}</div>
+                  <div className={`text-[9px] mt-0.5 ${workType===w.id?'text-stone-300':'text-stone-500'}`}>{w.desc}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div>
+          <label className="block text-[11px] font-bold text-stone-800 mb-2 uppercase tracking-wider">④ 작업자 구성</label>
+          <div className="grid grid-cols-2 gap-3">
+            {[['총 작업자',workers,v=>setWorkers(Math.max(1,v)),'#1A1815'],['외국인 근로자',foreign,v=>setForeign(Math.min(workers,Math.max(0,v))),'#BA7517']].map(([label,val,set,color],idx)=>(
+              <div key={idx} className="bg-white border border-stone-200 rounded-xl p-4">
+                <div className="text-[9px] text-stone-500 mb-1.5 uppercase tracking-wider mono">{label}</div>
+                <div className="flex items-center gap-2">
+                  <button onClick={()=>set(val-1)} className="w-8 h-8 rounded-lg border border-stone-300 font-bold">−</button>
+                  <div className="flex-1 text-center text-xl font-bold display" style={{color}}>{val}</div>
+                  <button onClick={()=>set(val+1)} className="w-8 h-8 rounded-lg border border-stone-300 font-bold">+</button>
+                </div>
+              </div>
+            ))}
+          </div>
+          {foreign>0&&<div className="mt-2 text-[11px] text-stone-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">🌐 외국인 근로자용 다국어 안전수칙 카드가 자동 생성됩니다.</div>}
+        </div>
+
+        {error&&<div className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 text-sm text-red-800">⚠ {error}</div>}
+
+        <button disabled={!can} onClick={onAnalyze}
+          className={`w-full py-4 rounded-xl font-bold text-sm transition-all ${can?'bg-stone-900 hover:bg-stone-800 text-white shadow-lg':'bg-stone-200 text-stone-400 cursor-not-allowed'}`}>
+          ✨ AI 분석 시작
+          {!can&&<span className="block text-[10px] font-normal mt-0.5 opacity-80">사진·산업·작업을 모두 선택해주세요</span>}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════ Analyzing ═══════════ */
+
+function Analyzing({stage}){
+  const steps = [
+    ['👁','VLM 비전 분석','산업 맥락 고려한 이미지 분석'],
+    ['🔍','RAG 법령 검색','산업별 특화 법령·사례 매칭'],
+    ['🧠','LLM 문서 생성','위험성평가서 + 다국어 안전수칙'],
+  ];
+  return (
+    <div className="pt-16 fade-up max-w-md mx-auto text-center">
+      <div className="mb-10 relative inline-block">
+        <div className="w-16 h-16 rounded-full bg-stone-900 flex items-center justify-center mx-auto">
+          <span className="text-2xl">✨</span>
+        </div>
+        <div className="absolute inset-0 rounded-full border-2 border-[#BA7517] animate-ping opacity-30"/>
+      </div>
+      <div className="text-[9px] mono uppercase tracking-[0.22em] text-[#BA7517] mb-2">Analyzing</div>
+      <h1 className="display text-2xl font-bold text-stone-900 mb-1.5">AI가 분석하고 있습니다</h1>
+      <p className="text-stone-500 text-sm mb-10">약 30~45초 소요</p>
+      <div className="space-y-2.5 text-left">
+        {steps.map(([icon,label,desc],i)=>{
+          const active=stage===i+1, ok=stage>i+1;
+          return (
+            <div key={i} className={`flex items-center gap-3.5 p-4 rounded-xl border transition-all ${active?'border-stone-900 bg-white shadow-lg scale-[1.02]':ok?'border-green-200 bg-green-50/50':'border-stone-200 bg-white opacity-50'}`}>
+              <div className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 text-base ${active?'bg-stone-900':ok?'bg-green-600':'bg-stone-100'}`}>
+                {ok?<span className="text-white">✓</span>:active?<div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full spin"/>:icon}
+              </div>
+              <div className="flex-1">
+                <div className="font-bold text-stone-900 text-sm">{label}</div>
+                <div className="text-[11px] text-stone-600 mt-0.5">{desc}</div>
+              </div>
+              <div className="mono text-[10px] text-stone-400">{String(i+1).padStart(2,'0')}</div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════ Result + Review Gate ═══════════ */
+
+function Result({result,onNew,onReviewSave}){
+  const [tab,setTab] = useState('overview');
+  const [lang,setLang] = useState('vi');
+  const [review,setReview] = useState(result.review||{status:'draft',reviewer:'',position:'',riskChecks:{},notes:{},agreed1:false,agreed2:false,reviewedAt:null});
+  const isReviewed = review.status==='reviewed';
+
+  function completeReview(){
+    const u = {...review,status:'reviewed',reviewedAt:new Date().toISOString()};
+    setReview(u); onReviewSave&&onReviewSave(u); setTab('report');
+  }
+  function pdf(){ if(!isReviewed){setTab('review');return;} window.print(); }
+
+  const hi=result.risks.filter(r=>r.severity==='고').length;
+  const mid=result.risks.filter(r=>r.severity==='중').length;
+  const lo=result.risks.filter(r=>r.severity==='저').length;
+
+  return (
+    <div className="pt-6 fade-up">
+      <div className="mb-4 no-print">
+        {isReviewed
+          ? <div className="bg-green-50 border border-green-300 rounded-xl px-4 py-2.5 flex items-center gap-2 text-sm"><span className="text-green-600">✓</span><b className="text-green-800">검토 완료 · 승인됨</b><span className="text-green-700 text-xs">— {review.reviewer} {review.position} · {fmtDate(review.reviewedAt)}</span></div>
+          : <div className="bg-amber-50 border-2 border-amber-400 rounded-xl px-4 py-2.5 flex items-center gap-2 text-sm"><span className="text-amber-600">⚠</span><b className="text-amber-800">검토 대기 · DRAFT</b><span className="text-amber-700 text-xs">— 사람의 검토·승인 후 확정·출력 가능합니다.</span></div>}
+      </div>
+
+      <div className="flex items-center justify-between mb-5 gap-3 no-print">
+        <div className="min-w-0">
+          <div className="text-[10px] mono uppercase tracking-widest text-stone-500 flex items-center gap-1.5">
+            <span>Analysis Complete</span>
+            <span className="bg-stone-100 px-1.5 py-0.5 rounded text-[9px]">{result.industry_emoji} {result.industry_ko}</span>
+          </div>
+          <div className="display text-lg md:text-xl font-bold text-stone-900 truncate">{result.assessment_title}</div>
+        </div>
+        <div className="flex gap-2 flex-shrink-0">
+          <button onClick={pdf} className={`px-3 py-2 text-xs rounded-lg flex items-center gap-1.5 border transition-all ${isReviewed?'border-stone-300 bg-white hover:border-stone-900':'border-amber-300 bg-amber-50 text-amber-700'}`}>
+            {isReviewed?'🖨 PDF 저장':'⚠ 검토 후 저장'}
+          </button>
+          <button onClick={onNew} className="px-3 py-2 text-xs bg-stone-900 text-white rounded-lg">+ 새 분석</button>
+        </div>
+      </div>
+
+      <div className="flex gap-1 mb-5 border-b border-stone-200 no-print overflow-x-auto">
+        {[
+          ['overview','분석 요약','👁'],
+          ['review','검토·승인','✅',!isReviewed],
+          ['report','위험성평가서','📄'],
+          ['cards','다국어 안전수칙','🌐',false,result.foreign_workers===0],
+        ].map(([id,label,icon,alert,disabled])=>(
+          <button key={id} disabled={disabled} onClick={()=>setTab(id)}
+            className={`px-3.5 py-2.5 text-xs font-semibold flex items-center gap-1.5 border-b-2 whitespace-nowrap transition-all ${tab===id?'border-stone-900 text-stone-900':'border-transparent text-stone-500'} ${disabled?'opacity-30 cursor-not-allowed':''}`}>
+            <span>{icon}</span>{label}
+            {id==='review'&&alert&&<span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse"/>}
+            {id==='review'&&isReviewed&&<span className="text-green-600 text-[10px]">✓</span>}
+          </button>
+        ))}
+      </div>
+
+      {tab==='overview'&&<Overview result={result} hi={hi} mid={mid} lo={lo} isReviewed={isReviewed} onReview={()=>setTab('review')}/>}
+      {tab==='review'&&<Review result={result} review={review} setReview={setReview} onComplete={completeReview} isReviewed={isReviewed}/>}
+      {tab==='report'&&<Report result={result} review={review} isReviewed={isReviewed} onReview={()=>setTab('review')}/>}
+      {tab==='cards'&&<Cards result={result} lang={lang} setLang={setLang}/>}
+    </div>
+  );
+}
+
+function Overview({result,hi,mid,lo,isReviewed,onReview}){
+  return (
+    <div>
+      {!isReviewed&&(
+        <div className="mb-5 bg-gradient-to-r from-amber-50 to-white border border-amber-300 rounded-xl p-4 flex items-center justify-between gap-3 no-print">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <span className="text-amber-600 mt-0.5">⚖</span>
+            <div className="min-w-0">
+              <div className="font-bold text-amber-900 text-[13px]">사람의 검토를 거치지 않은 AI 초안입니다</div>
+              <div className="text-[11px] text-amber-700 mt-0.5">법적 책임 주체는 사업주입니다. 검토·승인 후 확정됩니다.</div>
+            </div>
+          </div>
+          <button onClick={onReview} className="flex-shrink-0 px-3.5 py-2 bg-stone-900 text-white text-xs font-bold rounded-lg">검토하기 →</button>
+        </div>
+      )}
+      <div className="grid lg:grid-cols-5 gap-5">
+        <div className="lg:col-span-2 space-y-3.5">
+          {result.image&&<div className="bg-white border border-stone-200 rounded-xl overflow-hidden"><img src={result.image} alt="현장" className="w-full"/></div>}
+          <div className="bg-white border border-stone-200 rounded-xl p-4">
+            <div className="text-[9px] mono uppercase tracking-widest text-stone-500 mb-2">Site Overview</div>
+            <p className="text-[13px] text-stone-700 leading-relaxed mb-3.5">{result.site_description}</p>
+            <div className="grid grid-cols-2 gap-2.5 pt-3 border-t border-stone-100">
+              {[['산업',`${result.industry_emoji} ${result.industry_ko}`],['작업',result.work_type_ko],['작업자',`${result.total_workers}명`],['외국인',`${result.foreign_workers}명`,result.foreign_workers>0]].map(([l,v,acc],i)=>(
+                <div key={i}><div className="text-[8px] uppercase tracking-widest text-stone-400 mono mb-0.5">{l}</div><div className={`font-semibold text-[13px] ${acc?'text-[#BA7517]':'text-stone-900'}`}>{v}</div></div>
+              ))}
+            </div>
+          </div>
+          <div className="bg-stone-900 text-white rounded-xl p-4">
+            <div className="text-[9px] mono uppercase tracking-widest text-[#D4A244] mb-2.5">Risk Distribution</div>
+            {[['고위험',hi,'#DC2626'],['중위험',mid,'#F59E0B'],['저위험',lo,'#0891B2']].map(([l,c,col])=>(
+              <div key={l} className="flex items-center gap-3 text-[13px] mb-1.5">
+                <div className="w-12 text-stone-400">{l}</div>
+                <div className="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden"><div className="h-full rounded-full" style={{width:result.risks.length?`${c/result.risks.length*100}%`:0,backgroundColor:col}}/></div>
+                <div className="w-5 text-right mono">{c}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="lg:col-span-3">
+          <div className="mb-3">
+            <div className="text-[9px] mono uppercase tracking-widest text-stone-500">Detected Hazards</div>
+            <div className="display text-lg font-bold text-stone-900">검출된 위험요소 · {result.risks.length}건</div>
+          </div>
+          <div className="space-y-2.5">
+            {result.risks.map((r,i)=><RiskCard key={r.id} r={r} i={i} laws={result.law_matches[r.id]||[]}/>)}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RiskCard({r,i,laws}){
+  const [open,setOpen] = useState(i===0);
+  const c = sevColor(r.severity);
+  return (
+    <div className="bg-white border border-stone-200 rounded-xl overflow-hidden">
+      <button onClick={()=>setOpen(!open)} className="w-full text-left p-3.5">
+        <div className="flex items-start gap-2.5">
+          <div className="mono text-[10px] text-stone-400 mt-1 w-5">#{String(i+1).padStart(2,'0')}</div>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-1.5 mb-1 flex-wrap">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold" style={{backgroundColor:c.bg,color:c.text,border:`1px solid ${c.border}`}}>
+                <span className="w-1.5 h-1.5 rounded-full" style={{backgroundColor:c.dot}}/>
+                {r.severity==='고'?'고위험':r.severity==='중'?'중위험':'저위험'}
+              </span>
+              <span className="text-[10px] text-stone-500">· {r.category}</span>
+              {r.location&&<span className="text-[10px] text-stone-400">· {r.location}</span>}
+            </div>
+            <div className="text-[13px] font-medium text-stone-800 leading-relaxed">{r.description}</div>
+          </div>
+          <span className={`text-stone-400 transition-transform mt-1 ${open?'rotate-180':''}`}>⌄</span>
+        </div>
+      </button>
+      {open&&laws.length>0&&(
+        <div className="bg-stone-50 border-t border-stone-200 px-3.5 py-3">
+          <div className="text-[8px] mono uppercase tracking-widest text-stone-500 mb-2">⚖ 관련 법령 · Top {laws.length}</div>
+          <div className="space-y-1.5">
+            {laws.map(l=>(
+              <div key={l.id} className="bg-white border border-stone-200 rounded-lg px-3 py-2">
+                <div className="text-[10px] font-bold text-indigo-700 mb-0.5">{l.source} · {l.title}</div>
+                <div className="text-[11px] text-stone-600 leading-relaxed">{l.content}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* Review Gate */
+function Review({result,review,setReview,onComplete,isReviewed}){
+  const allChecked = result.risks.every(r=>review.riskChecks?.[r.id]);
+  const cnt = result.risks.filter(r=>review.riskChecks?.[r.id]).length;
+  const can = allChecked&&review.reviewer?.trim()&&review.position?.trim()&&review.agreed1&&review.agreed2;
+  const set = (k,v)=>setReview(p=>({...p,[k]:v}));
+
+  if(isReviewed)return(
+    <div className="max-w-2xl mx-auto">
+      <div className="bg-green-50 border-2 border-green-300 rounded-2xl p-6 text-center mb-5">
+        <div className="w-12 h-12 rounded-full bg-green-600 flex items-center justify-center mx-auto mb-3 text-white text-xl">✓</div>
+        <div className="display text-lg font-bold text-green-800 mb-1">검토·승인 완료</div>
+        <p className="text-sm text-green-700">이 평가서는 사람의 검토를 거쳐 확정되었습니다.</p>
+      </div>
+      <div className="bg-white border border-stone-200 rounded-xl p-5 grid grid-cols-2 gap-3 text-sm">
+        <div><div className="text-[10px] text-stone-500 mb-0.5">검토자</div><b>{review.reviewer}</b></div>
+        <div><div className="text-[10px] text-stone-500 mb-0.5">직책</div><b>{review.position}</b></div>
+        <div><div className="text-[10px] text-stone-500 mb-0.5">검토 일시</div><b className="mono text-xs">{fmtDate(review.reviewedAt)}</b></div>
+        <div><div className="text-[10px] text-stone-500 mb-0.5">검토 항목</div><b>{result.risks.length}건 전체</b></div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="max-w-2xl mx-auto space-y-5">
+      <div className="bg-red-50 border-2 border-red-300 rounded-2xl p-5">
+        <div className="flex items-start gap-3">
+          <span className="text-xl">⚖</span>
+          <div>
+            <div className="font-bold text-red-800 mb-1.5 text-sm">AI는 보조 도구입니다 · 최종 책임은 사람에게</div>
+            <ul className="text-xs text-red-700 space-y-1 leading-relaxed">
+              <li>• 중대재해처벌법상 위험성평가의 <b>법적 책임 주체는 사업주</b>입니다.</li>
+              <li>• AI는 위험 식별을 <b>보조</b>할 뿐, 현장을 아는 사람의 판단이 우선합니다.</li>
+              <li>• 모든 항목을 직접 검토·승인해야 평가서를 확정·출력할 수 있습니다.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div className="bg-white border border-stone-200 rounded-2xl p-5">
+        <div className="flex items-center justify-between mb-2">
+          <div>
+            <div className="text-[9px] mono uppercase tracking-widest text-stone-500">Step 1</div>
+            <div className="display text-base font-bold text-stone-900">위험요소별 검토</div>
+          </div>
+          <div className="mono text-sm"><b className={allChecked?'text-green-600':'text-amber-600'}>{cnt}</b><span className="text-stone-400">/{result.risks.length}</span></div>
+        </div>
+        <p className="text-[11px] text-stone-500 mb-3.5">AI가 검출한 각 위험요소가 실제 현장과 일치하는지 확인하세요.</p>
+        <div className="space-y-2">
+          {result.risks.map((r,i)=>{
+            const ok = review.riskChecks?.[r.id];
+            const c = sevColor(r.severity);
+            return (
+              <div key={r.id} className={`rounded-xl border transition-all ${ok?'border-green-200 bg-green-50/40':'border-stone-200 bg-white'}`}>
+                <button onClick={()=>set('riskChecks',{...review.riskChecks,[r.id]:!ok})} className="w-full text-left p-3 flex items-start gap-3">
+                  <div className={`w-5 h-5 rounded flex items-center justify-center flex-shrink-0 mt-0.5 ${ok?'bg-green-600':'bg-white border-2 border-stone-300'}`}>{ok&&<span className="text-white text-[10px]">✓</span>}</div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5 mb-0.5">
+                      <span className="mono text-[9px] text-stone-400">#{String(i+1).padStart(2,'0')}</span>
+                      <span className="px-1.5 py-px rounded text-[9px] font-bold" style={{backgroundColor:c.bg,color:c.text}}>{r.severity==='고'?'고위험':r.severity==='중'?'중위험':'저위험'}</span>
+                    </div>
+                    <div className="text-[13px] text-stone-800">{r.description}</div>
+                  </div>
+                </button>
+                <div className="px-3 pb-3 pl-11">
+                  <input type="text" value={review.notes?.[r.id]||''} onChange={e=>set('notes',{...review.notes,[r.id]:e.target.value})}
+                    placeholder="검토 의견 (선택)" className="w-full text-[11px] border border-stone-200 rounded-lg px-2.5 py-1.5 focus:border-stone-900 focus:outline-none"/>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="bg-white border border-stone-200 rounded-2xl p-5">
+        <div className="text-[9px] mono uppercase tracking-widest text-stone-500">Step 2</div>
+        <div className="display text-base font-bold text-stone-900 mb-3.5">검토자 정보</div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-[10px] text-stone-500 mb-1">검토자 이름 <span className="text-red-500">*</span></label>
+            <input type="text" value={review.reviewer||''} onChange={e=>set('reviewer',e.target.value)} placeholder="홍길동" className="w-full text-sm border border-stone-300 rounded-lg px-3 py-2 focus:border-stone-900 focus:outline-none"/>
+          </div>
+          <div>
+            <label className="block text-[10px] text-stone-500 mb-1">직책 <span className="text-red-500">*</span></label>
+            <input type="text" value={review.position||''} onChange={e=>set('position',e.target.value)} placeholder="현장소장" className="w-full text-sm border border-stone-300 rounded-lg px-3 py-2 focus:border-stone-900 focus:outline-none"/>
+          </div>
+        </div>
+      </div>
+
+      <div className="bg-white border border-stone-200 rounded-2xl p-5">
+        <div className="text-[9px] mono uppercase tracking-widest text-stone-500">Step 3</div>
+        <div className="display text-base font-bold text-stone-900 mb-3.5">책임 확인</div>
+        <div className="space-y-3">
+          {[['agreed1',<span>본인은 위 AI 분석 결과를 <b>직접 검토</b>하였으며, 최종 판단과 책임이 검토자 본인 및 사업주에게 있음을 확인합니다.</span>],
+            ['agreed2',<span>AI는 <b>보조 도구</b>이며, 본 위험성평가의 법적 책임 주체가 AI가 아님을 이해합니다.</span>]].map(([k,text])=>(
+            <button key={k} onClick={()=>set(k,!review[k])} className="w-full flex items-start gap-3 text-left">
+              <div className={`w-5 h-5 rounded flex items-center justify-center flex-shrink-0 mt-0.5 ${review[k]?'bg-stone-900':'bg-white border-2 border-stone-300'}`}>{review[k]&&<span className="text-white text-[10px]">✓</span>}</div>
+              <span className="text-[13px] text-stone-700 leading-relaxed">{text}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="sticky bottom-4">
+        {!can&&(
+          <div className="mb-2 text-[10px] text-stone-500 bg-stone-100 rounded-lg px-3 py-2 text-center">
+            {!allChecked&&`위험요소 ${result.risks.length-cnt}건 · `}
+            {!review.reviewer?.trim()&&'이름 · '}{!review.position?.trim()&&'직책 · '}
+            {(!review.agreed1||!review.agreed2)&&'책임 동의 · '}완료 후 승인 가능
+          </div>
+        )}
+        <button disabled={!can} onClick={onComplete}
+          className={`w-full py-3.5 rounded-xl font-bold text-sm transition-all ${can?'bg-stone-900 hover:bg-stone-800 text-white shadow-lg':'bg-stone-200 text-stone-400 cursor-not-allowed'}`}>
+          ✅ 검토 완료 및 승인
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Report({result,review,isReviewed,onReview}){
+  if(!isReviewed)return(
+    <div className="max-w-2xl mx-auto">
+      <div className="bg-white border-2 border-amber-300 rounded-2xl p-7 text-center">
+        <div className="w-12 h-12 rounded-full bg-amber-100 flex items-center justify-center mx-auto mb-3 text-xl">⚖</div>
+        <div className="display text-lg font-bold text-stone-900 mb-2">검토 후 열람 가능합니다</div>
+        <p className="text-[13px] text-stone-600 leading-relaxed max-w-sm mx-auto mb-5">
+          위험성평가서는 <b>사람의 검토·승인</b>을 거친 뒤에만 확정·출력할 수 있습니다. AI 초안을 그대로 제출하면 책임 소재가 불명확해집니다.
+        </p>
+        <button onClick={onReview} className="inline-flex items-center gap-2 px-5 py-2.5 bg-stone-900 text-white font-bold rounded-lg text-sm">✅ 검토·승인하러 가기 →</button>
+      </div>
+    </div>
+  );
+
+  const now = new Date();
+  return (
+    <div className="bg-white border border-stone-200 rounded-2xl p-6 md:p-10 max-w-2xl mx-auto shadow-sm">
+      <div className="border-b-2 border-stone-900 pb-4 mb-5">
+        <div className="flex items-center justify-between">
+          <div className="text-[9px] mono uppercase tracking-widest text-[#BA7517]">Safety Risk Assessment</div>
+          <div className="text-[9px] mono px-2 py-1 rounded bg-green-50 text-green-700 border border-green-200">검토 완료 · 승인됨</div>
+        </div>
+        <h1 className="display text-xl font-bold text-stone-900 mt-1">{result.assessment_title}</h1>
+        <div className="text-[10px] text-stone-500 mt-1.5 mono">RS-{result.id.slice(-8)} · {now.toLocaleDateString('ko-KR')} · {result.industry_ko}</div>
+      </div>
+
+      <div className="mb-5 bg-stone-50 border border-stone-200 rounded-xl px-4 py-3 text-[11px] text-stone-600">
+        🧠 <b>작성 방식:</b> RiskScope AI 보조 작성 → <b>{review.reviewer} {review.position}</b>이(가) {fmtDate(review.reviewedAt)}에 전체 {result.risks.length}건 직접 검토·승인. 최종 책임은 사업주에게 있습니다.
+      </div>
+
+      <section className="mb-6">
+        <h2 className="text-[13px] font-bold text-stone-900 mb-2.5 pb-1 border-b border-stone-200">1. 작업 개요</h2>
+        <div className="grid grid-cols-2 gap-2 text-[13px]">
+          <div><span className="text-stone-500">산업:</span> <b>{result.industry_emoji} {result.industry_ko}</b></div>
+          <div><span className="text-stone-500">작업:</span> <b>{result.work_type_ko}</b></div>
+          <div><span className="text-stone-500">작업자:</span> <b>{result.total_workers}명 (외국인 {result.foreign_workers})</b></div>
+          <div className="col-span-2"><span className="text-stone-500">현장:</span> {result.site_description}</div>
+        </div>
+      </section>
+
+      <section className="mb-6">
+        <h2 className="text-[13px] font-bold text-stone-900 mb-2.5 pb-1 border-b border-stone-200">2. 유해·위험요인과 위험성 평가</h2>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[11px] border-collapse">
+            <thead><tr className="bg-stone-100">
+              {['유해·위험요인','빈도','강도','결정','개선조치'].map(h=><th key={h} className="border border-stone-300 px-2 py-1.5 font-bold">{h}</th>)}
+            </tr></thead>
+            <tbody>
+              {result.assessment.hazards.map((h,i)=>{
+                const col = h.risk_level==='긴급조치'?'#B91C1C':h.risk_level==='조치필요'?'#D97706':'#0E7490';
+                const note = review.notes?.[h.risk_id];
+                return (
+                  <tr key={i}>
+                    <td className="border border-stone-300 px-2 py-1.5 align-top">
+                      <div className="font-medium">{h.hazard}</div>
+                      <div className="text-[9px] text-stone-500 mt-0.5">근거 {h.law_citation}</div>
+                      {note?.trim()&&<div className="text-[9px] text-cyan-700 mt-0.5">검토의견: {note}</div>}
+                    </td>
+                    <td className="border border-stone-300 px-2 py-1.5 text-center mono">{h.frequency}</td>
+                    <td className="border border-stone-300 px-2 py-1.5 text-center mono">{h.severity}</td>
+                    <td className="border border-stone-300 px-2 py-1.5 text-center"><b style={{color:col}}>{h.risk_level}</b></td>
+                    <td className="border border-stone-300 px-2 py-1.5 leading-relaxed">{h.action}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="mb-6">
+        <h2 className="text-[13px] font-bold text-stone-900 mb-2.5 pb-1 border-b border-stone-200">3. 종합 권고</h2>
+        <p className="text-[13px] leading-relaxed text-stone-700">{result.assessment.overall_recommendation}</p>
+      </section>
+
+      <section>
+        <h2 className="text-[13px] font-bold text-stone-900 mb-2.5 pb-1 border-b border-stone-200">4. 검토 및 확인</h2>
+        <div className="bg-stone-50 rounded-xl p-3.5 mb-5 text-[13px] grid grid-cols-2 gap-2">
+          <div><span className="text-stone-500">검토자:</span> <b>{review.reviewer}</b></div>
+          <div><span className="text-stone-500">직책:</span> <b>{review.position}</b></div>
+          <div><span className="text-stone-500">검토 일시:</span> <b className="mono text-[11px]">{fmtDate(review.reviewedAt)}</b></div>
+          <div><span className="text-stone-500">범위:</span> <b>{result.risks.length}건 전체</b></div>
+        </div>
+        <div className="grid grid-cols-2 gap-7 pt-6">
+          <div className="border-b-2 border-stone-400 pb-1 text-center text-[10px] text-stone-500">{review.position||'현장소장'} 서명</div>
+          <div className="border-b-2 border-stone-400 pb-1 text-center text-[10px] text-stone-500">사업주 서명</div>
+        </div>
+      </section>
+
+      <div className="mt-8 pt-3 border-t border-stone-200 text-[9px] text-stone-400 mono text-center leading-relaxed">
+        본 문서는 RiskScope AI가 위험요소 식별을 보조하고, 검토자가 직접 검토·승인하여 작성되었습니다.<br/>
+        AI는 보조 도구이며 본 위험성평가의 법적 책임 주체가 아닙니다.
+      </div>
+    </div>
+  );
+}
+
+function Cards({result,lang,setLang}){
+  const cards = result.safety_cards?.[lang]||[];
+  const ko = result.safety_cards?.ko||[];
+  const l = LANGUAGES.find(x=>x.code===lang);
+  return (
+    <div>
+      <div className="flex gap-2 mb-5 overflow-x-auto pb-1">
+        {LANGUAGES.map(x=>(
+          <button key={x.code} onClick={()=>setLang(x.code)}
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${lang===x.code?'bg-stone-900 text-white shadow-md':'bg-white border border-stone-200 text-stone-600'}`}>
+            <span>{x.flag}</span><span>{x.name}</span><span className="text-[9px] opacity-70">{x.koName}</span>
+          </button>
+        ))}
+      </div>
+      <div className="grid md:grid-cols-2 gap-3.5">
+        {cards.map((c,i)=>(
+          <div key={i} className="bg-gradient-to-br from-[#FAF7F0] to-white border-2 border-stone-900 rounded-2xl overflow-hidden shadow-md">
+            <div className="bg-stone-900 text-white px-4 py-2 flex items-center justify-between">
+              <div className="flex items-center gap-2"><span>{l?.flag}</span><span className="mono text-[10px] uppercase tracking-widest">Safety Notice {String(i+1).padStart(2,'0')}</span></div>
+              <span className="text-[#D4A244]">⚠</span>
+            </div>
+            <div className="p-4">
+              <div className="font-bold text-base text-stone-900 mb-1.5 leading-tight">{c.headline}</div>
+              <p className="text-[13px] text-stone-700 leading-relaxed">{c.detail}</p>
+              {ko[i]&&lang!=='ko'&&(
+                <div className="mt-3 pt-2.5 border-t border-stone-200 text-[11px] text-stone-500">
+                  <div className="font-semibold mb-0.5">🇰🇷 한국어 원문</div>{ko[i].headline}
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+      {cards.length===0&&<div className="text-center py-10 text-stone-400 text-sm">이 언어의 카드가 생성되지 않았습니다.</div>}
+    </div>
+  );
+}
+
+/* ═══════════ Admin ═══════════ */
+
+function Admin({history,onOpen}){
+  if(history.length===0)return(
+    <div className="pt-16 text-center fade-up">
+      <div className="text-4xl mb-3">📊</div>
+      <div className="display text-xl font-bold text-stone-900 mb-1.5">아직 분석 이력이 없습니다</div>
+      <div className="text-stone-500 text-sm">현장 모드에서 첫 분석을 시도해주세요.</div>
+    </div>
+  );
+
+  const totalRisks = history.reduce((s,h)=>s+h.risks.length,0);
+  const hi = history.reduce((s,h)=>s+h.risks.filter(r=>r.severity==='고').length,0);
+  const foreign = history.reduce((s,h)=>s+(h.foreign_workers||0),0);
+  const reviewed = history.filter(h=>h.review?.status==='reviewed').length;
+  const pending = history.length - reviewed;
+
+  const indStats = INDUSTRIES.map(ind=>{
+    const items = history.filter(h=>h.industry===ind.id);
+    const risks = items.reduce((s,h)=>s+h.risks.length,0);
+    const high = items.reduce((s,h)=>s+h.risks.filter(r=>r.severity==='고').length,0);
+    return {...ind, count:items.length, risks, high};
+  }).filter(s=>s.count>0);
+  const maxCount = Math.max(...indStats.map(s=>s.count),1);
+
+  const catMap = {};
+  history.forEach(h=>h.risks.forEach(r=>{catMap[r.category]=(catMap[r.category]||0)+1;}));
+  const cats = Object.entries(catMap).map(([n,c])=>({n,c})).sort((a,b)=>b.c-a.c).slice(0,5);
+
+  return (
+    <div className="pt-6 fade-up">
+      <div className="mb-7">
+        <div className="text-[9px] mono uppercase tracking-[0.22em] text-[#BA7517] mb-1.5">Admin Dashboard</div>
+        <h1 className="display text-2xl md:text-3xl font-bold text-stone-900">관리자 대시보드</h1>
+        <p className="text-stone-500 text-sm mt-1">누적 이력과 산업별 위험 트렌드 · 검토 현황</p>
+      </div>
+
+      {pending>0&&(
+        <div className="mb-5 bg-amber-50 border-2 border-amber-300 rounded-xl px-4 py-3 flex items-center gap-2.5">
+          <span className="text-amber-600">⚠</span>
+          <div className="text-sm"><b className="text-amber-900">미검토 평가서 {pending}건</b><span className="text-amber-700 text-xs ml-2">사람의 검토·승인이 필요합니다</span></div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 mb-7">
+        {[['총 분석',history.length,'건','📄'],['검출 위험',totalRisks,'건','⚠'],['고위험',hi,'건','⚡',true],['검토 완료',reviewed,'건','✅'],['외국인',foreign,'명','🌐']].map(([l,v,u,icon,acc],i)=>(
+          <div key={i} className={`rounded-xl p-3.5 border ${acc?'bg-gradient-to-br from-red-50 to-amber-50 border-red-200':'bg-white border-stone-200'}`}>
+            <div className="flex items-center justify-between mb-1">
+              <div className="text-[9px] text-stone-500 uppercase tracking-wider mono">{l}</div>
+              <span className="text-xs">{icon}</span>
+            </div>
+            <div className="flex items-baseline gap-1">
+              <span className={`display text-2xl font-bold ${acc?'text-red-700':'text-stone-900'}`}>{v}</span>
+              <span className="text-[10px] text-stone-500">{u}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="bg-white border border-stone-200 rounded-2xl p-5 mb-5">
+        <div className="mb-3.5">
+          <div className="text-[9px] mono uppercase tracking-widest text-stone-500">Industry Breakdown</div>
+          <div className="display text-base font-bold text-stone-900">산업별 분석 현황</div>
+        </div>
+        <div className="space-y-2.5">
+          {indStats.map(s=>(
+            <div key={s.id} className="flex items-center gap-3">
+              <div className="w-24 flex items-center gap-1.5"><span>{s.emoji}</span><span className="text-xs font-bold text-stone-900">{s.name}</span></div>
+              <div className="flex-1 h-2 bg-stone-100 rounded-full overflow-hidden"><div className="h-full rounded-full" style={{width:`${s.count/maxCount*100}%`,backgroundColor:s.color}}/></div>
+              <div className="w-20 text-right text-[10px] mono"><b style={{color:s.color}}>{s.count}건</b><span className="text-stone-500 ml-1">위험{s.risks}</span></div>
+              {s.high>0&&<span className="text-[9px] mono bg-red-50 text-red-700 px-1.5 py-0.5 rounded">고{s.high}</span>}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid lg:grid-cols-2 gap-4 mb-5">
+        <div className="bg-white border border-stone-200 rounded-2xl p-5">
+          <div className="text-[9px] mono uppercase tracking-widest text-stone-500 mb-1">Top Categories</div>
+          <div className="display text-base font-bold text-stone-900 mb-3.5">주요 위험 카테고리</div>
+          <div className="space-y-2">
+            {cats.map((c,i)=>(
+              <div key={c.n} className="flex items-center gap-2.5">
+                <div className="mono text-[10px] text-stone-400 w-4">#{i+1}</div>
+                <div className="w-16 text-xs font-bold text-stone-900">{c.n}</div>
+                <div className="flex-1 h-1.5 bg-stone-100 rounded-full overflow-hidden"><div className="h-full bg-[#BA7517]" style={{width:`${c.c/cats[0].c*100}%`}}/></div>
+                <div className="mono text-[10px] text-stone-500 w-4 text-right">{c.c}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="bg-white border border-stone-200 rounded-2xl p-5">
+          <div className="flex items-center justify-between mb-3.5">
+            <div>
+              <div className="text-[9px] mono uppercase tracking-widest text-stone-500">Recent</div>
+              <div className="display text-base font-bold text-stone-900">최근 분석 이력</div>
+            </div>
+            <span className="text-[10px] text-stone-500 mono">{history.length}건</span>
+          </div>
+          <div className="space-y-1.5">
+            {history.slice(0,6).map(h=>(
+              <button key={h.id} onClick={()=>onOpen(h.id)} className="w-full text-left flex items-center gap-2.5 p-2 rounded-lg hover:bg-stone-50 group">
+                <div className="mono text-[9px] text-stone-400 w-12">{fmtDate(h.timestamp)}</div>
+                <span className="text-base">{h.industry_emoji}</span>
+                <div className="flex-1 text-xs font-medium text-stone-900 truncate">{h.work_type_ko} · {h.risks.length}건</div>
+                {h.review?.status==='reviewed'
+                  ? <span className="text-[8px] bg-green-100 text-green-700 px-1.5 py-0.5 rounded font-bold">완료</span>
+                  : <span className="text-[8px] bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded font-bold">대기</span>}
+                <span className="text-stone-300 group-hover:text-stone-900">›</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Detail({id,history,onBack}){
+  const h = history.find(x=>x.id===id);
+  if(!h)return <div className="pt-10 text-center text-stone-500">찾을 수 없습니다.</div>;
+  return (
+    <div className="pt-6 fade-up">
+      <button onClick={onBack} className="flex items-center gap-1.5 text-sm text-stone-600 hover:text-stone-900 mb-4">← 대시보드</button>
+      <Result result={h} onNew={onBack} onReviewSave={()=>{}}/>
+    </div>
+  );
+}
+
+/* ═══════════ Mount + SW ═══════════ */
+
+ReactDOM.createRoot(document.getElementById('app')).render(<App/>);
+
+if('serviceWorker' in navigator){
+  window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+}
+</script>
+</body>
+</html>

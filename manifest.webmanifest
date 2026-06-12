@@ -1,0 +1,47 @@
+{
+  "name": "RiskScope AI · 현장 안전 코파일럿",
+  "short_name": "RiskScope",
+  "description": "VLM × RAG 기반 사진 한 장으로 위험성평가서와 다국어 안전수칙을 자동 생성하는 현장 안전 코파일럿",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FAF7F0",
+  "theme_color": "#0F1419",
+  "categories": ["productivity", "business", "utilities"],
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "안전 브리핑",
+      "short_name": "브리핑",
+      "description": "오늘의 안전 체크포인트 확인",
+      "url": "./?view=brief"
+    },
+    {
+      "name": "위험성평가",
+      "short_name": "평가",
+      "description": "새 위험성평가 생성",
+      "url": "./?view=capture"
+    }
+  ]
+}
